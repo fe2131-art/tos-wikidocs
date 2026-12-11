@@ -1,0 +1,195 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official WikiDocs image
+    # (zavy86/wikidocs on Docker
+    # Hub, the upstream author's
+    # own image), version-pinned
+    # to the 2.0.8 tag for amd64
+    # and arm64 (verified from
+    # the Docker Hub API), not
+    # latest. The image is
+    # bundled unmodified.
+    # WikiDocs is MIT licensed
+    # (upstream LICENSE bundled
+    # verbatim as
+    # upstream-LICENSE.txt), and
+    # the WikiDocs name is a
+    # trademark of its owner
+    # (see the .lang, disclosed
+    # in all 26 languages). It is
+    # a databaseless Markdown
+    # flat-file wiki in one
+    # container: pages with
+    # revisions, attachments and
+    # namespaces are plain files,
+    # so no external database is
+    # needed.
+    image: zavy86/wikidocs:2.0.8
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # The app data folder's
+    # data/ subfolder is mounted
+    # at /var/lib/wikidocs/
+    # datasets, WikiDocs' own
+    # dataset directory: pages,
+    # attachments, accounts and
+    # settings live there as
+    # plain files. The config/
+    # subfolder is mounted at
+    # /config and is NOT served
+    # by WikiDocs; it holds only
+    # secret.txt (the generated
+    # signing secret, see below),
+    # so the secret cannot be
+    # read through the app
+    # itself. Privacy: anyone who
+    # can read the app data
+    # folder can read your pages
+    # and secret.txt; protect and
+    # back it up. Deleting the
+    # app data folder deletes
+    # them (disclosed in all 26
+    # languages).
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/var/lib/wikidocs/datasets
+      - /Volume1/DockerAppData/__APP_ID__/config:/config
+    # Web interface (3210 inside
+    # the container, WikiDocs'
+    # own listening port) at
+    # http://<NAS>:18567/. It
+    # runs in private mode: on
+    # first open, complete the
+    # one-time setup promptly on
+    # your trusted LAN to create
+    # the administrator account
+    # with a password you choose;
+    # afterwards only accounts
+    # you create can sign in and
+    # read or edit, and there is
+    # no default or demo account
+    # (guest access is disabled
+    # in private mode). The HTTP
+    # is unencrypted, so use it
+    # only on a trusted LAN and
+    # never expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages). Only this one
+    # host port is published.
+    ports:
+      - "18567:3210"
+    # No credential is packaged:
+    # SECRET_FILE points at the
+    # random secret the wrapper
+    # below generates into
+    # /config/secret.txt on first
+    # start; no secret value is
+    # written in this file.
+    # WikiDocs signs session
+    # tokens and hashes account
+    # passwords with this secret,
+    # so it must never be deleted
+    # or changed or stored
+    # passwords stop working.
+    # MODE=private requires
+    # sign-in for all reading and
+    # editing.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - MODE=private
+      - PORT=3210
+      - DATASETS=/var/lib/wikidocs/datasets
+      - SECRET_FILE=/config/secret.txt
+      - HOME=/tmp
+    user: "0:0"
+    # user: "0:0" is DELIBERATE
+    # for the start wrapper only:
+    # the wrapper must generate
+    # the secret and chown the
+    # app data folder to the
+    # image's node user, then
+    # drops privileges with su
+    # to that unprivileged user
+    # (1000:1000) for WikiDocs
+    # itself, which is also the
+    # user the image declares.
+    # This root exemption is
+    # disclosed in the .lang in
+    # all 26 languages.
+    # Third-party API
+    # disclosure: WikiDocs checks
+    # for new releases by
+    # contacting
+    # pulse.wikidocs.app (the
+    # upstream author's server)
+    # at startup and every 8
+    # hours, sending only its
+    # mode and version number; no
+    # page content or account
+    # data is sent. The optional
+    # desktop sync connects only
+    # to a server you configure.
+    # This is disclosed in the
+    # .lang in all 26 languages.
+    # Wrapper: on first start
+    # only (no secret.txt of at
+    # least 32 characters yet),
+    # generate a random
+    # 64-hex-character secret
+    # from /dev/urandom into
+    # /config/secret.txt with
+    # mode 600. An existing
+    # secret is never
+    # overwritten, so sessions
+    # and stored passwords
+    # survive recreation.
+    # Verified live: the
+    # one-time setup creates the
+    # administrator, private mode
+    # rejects guest and
+    # unauthenticated access, and
+    # the secret never appears in
+    # the logs.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /var/lib/wikidocs/datasets /config
+        if [ ! -s /config/secret.txt ] || [ "$$(wc -c < /config/secret.txt)" -lt 33 ]; then
+          umask 077
+          head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /config/secret.txt
+          printf '\n' >> /config/secret.txt
+          chmod 600 /config/secret.txt
+        fi
+        chown -R 1000:1000 /config
+        if [ "$$(stat -c %u /var/lib/wikidocs/datasets)" != "1000" ]; then
+          chown -R 1000:1000 /var/lib/wikidocs/datasets
+        fi
+        exec su node -s /bin/sh -c 'exec node /app/backend/dist/backend/src/main.js'
+    # Healthcheck: the web
+    # interface root must answer
+    # 200. The upstream
+    # /api/health endpoint
+    # reports 501 until the
+    # one-time setup is done, so
+    # it is not used here; wget
+    # is in the image (verified
+    # live, before and after
+    # setup). no_proxy keeps the
+    # probe direct even if a
+    # proxy is configured in the
+    # environment.
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-c", "no_proxy=127.0.0.1 wget -qO- http://127.0.0.1:3210/ >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+x-app-meta:
+  web:
+    port: 18567
+    protocol: http

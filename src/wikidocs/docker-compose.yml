@@ -103,21 +103,13 @@ services:
       - DATASETS=/var/lib/wikidocs/datasets
       - SECRET_FILE=/config/secret.txt
       - HOME=/tmp
-    user: "0:0"
-    # user: "0:0" is DELIBERATE
-    # for the start wrapper only:
-    # the wrapper must generate
-    # the secret and chown the
-    # app data folder to the
-    # image's node user, then
-    # drops privileges with su
-    # to that unprivileged user
-    # (1000:1000) for WikiDocs
-    # itself, which is also the
-    # user the image declares.
-    # This root exemption is
-    # disclosed in the .lang in
-    # all 26 languages.
+    user: "1000:1000"
+    # user: "1000:1000" (node, the
+    # image's own user): the wrapper
+    # now runs as node directly,
+    # generates the secret in the app
+    # data folder as node, and
+    # WikiDocs itself runs as node.
     # Third-party API
     # disclosure: WikiDocs checks
     # for new releases by
@@ -164,11 +156,7 @@ services:
           printf '\n' >> /config/secret.txt
           chmod 600 /config/secret.txt
         fi
-        chown -R 1000:1000 /config
-        if [ "$$(stat -c %u /var/lib/wikidocs/datasets)" != "1000" ]; then
-          chown -R 1000:1000 /var/lib/wikidocs/datasets
-        fi
-        exec su node -s /bin/sh -c 'exec node /app/backend/dist/backend/src/main.js'
+        exec node /app/backend/dist/backend/src/main.js
     # Healthcheck: the web
     # interface root must answer
     # 200. The upstream
